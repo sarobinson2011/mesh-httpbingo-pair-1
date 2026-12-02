@@ -1,0 +1,68 @@
+name: Mesh HTTPBingo Pair 1
+on:
+  push:
+    tags:
+      - 'mesh-pair-a012ea26b5468926'
+permissions:
+  contents: read
+concurrency:
+  group: mesh-pair-a012ea26b5468926
+  cancel-in-progress: false
+jobs:
+  hosted:
+    name: Mesh hosted slot
+    if: >-
+      ${{ github.event.created && !github.event.deleted &&
+      github.event.repository.private && github.repository == 'sarobinson2011/mesh-httpbingo-pair-1' &&
+      github.actor == 'sarobinson2011' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PAIR_RELEASE_SHA: '12184d67254706750f1a4e25e95cb951c65b7eb19d0d992d3a6e2e60963109fe'
+      PAIR_AUTHORITY_SHA: '75e146760e0e7d6c03eccf242cff52812274dc8218a08d963ac6d4f76158950d'
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the capture package
+        run: |
+          set -eu
+          printf '%s  %s\n' '701a59a6becaa77fcb1617bfab91df295fa8c2245c63db7078f695c2993d3612' mesh-pair-runtime.zip | sha256sum --check --strict
+          python3 -I -B -m zipfile -e mesh-pair-runtime.zip "$RUNNER_TEMP/mesh-runtime"
+          chmod 700 "$RUNNER_TEMP/mesh-runtime/mesh-serial-capture"
+          mkdir -m 700 "$RUNNER_TEMP/mesh-slots"
+      - name: Prepare hosted slot
+        env:
+          MESH_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          python3 -I -B "$RUNNER_TEMP/mesh-runtime/capture.py" --slot hosted --prepare \
+            --output-dir "$RUNNER_TEMP/mesh-slots" --release-sha256 "$PAIR_RELEASE_SHA" \
+            --release-public-sha256 "$PAIR_AUTHORITY_SHA"
+      - name: Capture hosted slot
+        id: capture
+        continue-on-error: true
+        env:
+          MESH_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -o pipefail
+          python3 -I -B "$RUNNER_TEMP/mesh-runtime/capture.py" --slot hosted --capture \
+            --output-dir "$RUNNER_TEMP/mesh-slots" --release-sha256 "$PAIR_RELEASE_SHA" \
+            --release-public-sha256 "$PAIR_AUTHORITY_SHA" | tee "$RUNNER_TEMP/mesh-slots/hosted-console.txt"
+      - name: Collect hosted evidence
+        if: ${{ always() && (steps.capture.outcome == 'success' || steps.capture.outcome == 'failure') }}
+        run: |
+          set -eu
+          mkdir -m 700 "$RUNNER_TEMP/mesh-artifact"
+          install -m 600 "$RUNNER_TEMP/mesh-slots/hosted-console.txt" "$RUNNER_TEMP/mesh-artifact/hosted-console.txt"
+          proof="$RUNNER_TEMP/mesh-slots/Mesh-HTTPBingo-Pair-1-$PAIR_RELEASE_SHA-hosted/Mesh-HTTPBingo-Pair-1-hosted-Evidence.zip"
+          if test -f "$proof"; then
+            install -m 600 "$proof" "$RUNNER_TEMP/mesh-artifact/Mesh-HTTPBingo-Pair-1-hosted-Evidence.zip"
+          fi
+      - name: Save hosted evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mesh-hosted-slot
+          path: ${{ runner.temp }}/mesh-artifact/
+          retention-days: 1
+          if-no-files-found: error
